@@ -1,0 +1,1433 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<title>BATMAN – Dark Knight of Gotham</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Oswald:wght@300;400;700&display=swap');
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #000; overflow: hidden; font-family: 'Oswald', sans-serif; }
+  #gameContainer { position: relative; width: 900px; height: 550px; margin: 20px auto; border: 2px solid #333; overflow: hidden; }
+  canvas { display: block; }
+  #ui {
+    position: absolute; top: 0; left: 0; width: 100%; pointer-events: none;
+    padding: 10px 15px; display: flex; justify-content: space-between; align-items: flex-start;
+  }
+  #healthBar { display: flex; flex-direction: column; gap: 4px; }
+  #healthBar span { color: #aaa; font-size: 11px; letter-spacing: 2px; text-transform: uppercase; }
+  #hpOuter { width: 180px; height: 14px; background: #1a1a1a; border: 1px solid #444; border-radius: 2px; }
+  #hpInner { height: 100%; background: linear-gradient(90deg, #c00, #f44); border-radius: 2px; transition: width 0.1s; }
+  #gadgets { display: flex; gap: 8px; }
+  .gadget-slot {
+    width: 44px; height: 44px; border: 1px solid #555; background: rgba(0,0,0,0.7);
+    border-radius: 4px; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; font-size: 18px; position: relative;
+  }
+  .gadget-slot span { font-size: 9px; color: #888; margin-top: 2px; }
+  .gadget-count {
+    position: absolute; top: 2px; right: 4px; font-size: 10px; color: #ff0; font-weight: bold;
+  }
+  #scorePanel { text-align: right; }
+  #scorePanel .label { color: #555; font-size: 10px; letter-spacing: 3px; }
+  #scorePanel .value { color: #f0c040; font-size: 22px; font-family: 'Bebas Neue', cursive; letter-spacing: 2px; }
+  #message {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+    text-align: center; pointer-events: none; z-index: 20;
+  }
+  #message h1 { font-family: 'Bebas Neue', cursive; font-size: 72px; color: #f0c040; text-shadow: 0 0 30px #f0c040, 0 0 60px #f0a000; letter-spacing: 4px; }
+  #message p { color: #ccc; font-size: 14px; letter-spacing: 3px; margin-top: 10px; }
+  #controls {
+    position: absolute; bottom: 0; left: 0; width: 100%; background: rgba(0,0,0,0.8);
+    display: flex; gap: 16px; padding: 6px 12px; font-size: 10px; color: #555; letter-spacing: 1px;
+  }
+  #controls span { color: #888; }
+  #controls b { color: #f0c040; }
+  #levelBanner {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+    font-family: 'Bebas Neue', cursive; font-size: 56px; color: #f0c040;
+    text-shadow: 0 0 20px #f0a000; letter-spacing: 4px; opacity: 0;
+    transition: opacity 0.5s; pointer-events: none; z-index: 15;
+  }
+  #bossHealth {
+    position: absolute; bottom: 36px; left: 50%; transform: translateX(-50%);
+    width: 300px; display: none; flex-direction: column; align-items: center; gap: 4px;
+  }
+  #bossHealth .bname { font-family: 'Bebas Neue', cursive; color: #0f0; font-size: 18px; letter-spacing: 3px; text-shadow: 0 0 10px #0f0; }
+  #bossOuter { width: 100%; height: 16px; background: #111; border: 1px solid #0f0; border-radius: 2px; }
+  #bossInner { height: 100%; background: linear-gradient(90deg, #060, #0f0); border-radius: 2px; transition: width 0.2s; }
+</style>
+</head>
+<body>
+<div id="gameContainer">
+  <canvas id="gameCanvas" width="900" height="550"></canvas>
+  <div id="ui">
+    <div id="healthBar">
+      <span>Batman</span>
+      <div id="hpOuter"><div id="hpInner" style="width:100%"></div></div>
+    </div>
+    <div id="gadgets">
+      <div class="gadget-slot">🦇<span>Batarang</span><div class="gadget-count" id="batCount">∞</div></div>
+      <div class="gadget-slot">🪝<span>Haken</span><div class="gadget-count" id="hookCount">∞</div></div>
+      <div class="gadget-slot">💨<span>Rauch</span><div class="gadget-count" id="smokeCount">3</div></div>
+    </div>
+    <div id="scorePanel">
+      <div class="label">Score</div>
+      <div class="value" id="scoreVal">0</div>
+    </div>
+  </div>
+  <div id="message" style="display:none"></div>
+  <div id="levelBanner"></div>
+  <div id="bossHealth">
+    <div class="bname">☠ THE JOKER ☠</div>
+    <div id="bossOuter"><div id="bossInner" style="width:100%"></div></div>
+  </div>
+  <div id="controls">
+    <span><b>A/D</b> Bewegen</span>
+    <span><b>W/Oben</b> Springen</span>
+    <span><b>SPACE</b> Angriff</span>
+    <span><b>J</b> Batarang</span>
+    <span><b>K</b> Greifhaken</span>
+    <span><b>L</b> Rauchbombe</span>
+    <span><b>Glide: im Sprung halten W</b></span>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const W = 900, H = 550;
+
+// ─── STATE ───────────────────────────────────────────────────────────────────
+let gameState = 'title'; // title, playing, dead, win
+let score = 0;
+let level = 1; // 1=streets, 2=rooftops, 3=joker boss
+let frame = 0;
+let keys = {};
+let particles = [];
+let batarangs = [];
+let smokeParticles = [];
+let hookRope = null;
+let enemies = [];
+let boss = null;
+let cameraX = 0;
+let worldWidth = 3600;
+
+// ─── BATMAN ───────────────────────────────────────────────────────────────────
+const bat = {
+  x: 200, y: 300, w: 32, h: 48,
+  vx: 0, vy: 0,
+  onGround: false,
+  jumping: false,
+  gliding: false,
+  attacking: false,
+  attackTimer: 0,
+  attackCooldown: 0,
+  hp: 100,
+  maxHp: 100,
+  smokeCount: 3,
+  invincible: 0,
+  facing: 1,
+  punchCombo: 0,
+  comboTimer: 0,
+  hookCooldown: 0,
+};
+
+// ─── LEVEL DATA ───────────────────────────────────────────────────────────────
+let platforms = [];
+let buildings = [];
+let levelGoal = 0;
+
+function buildLevel(lvl) {
+  platforms = [];
+  buildings = [];
+  enemies = [];
+  boss = null;
+  batarangs = [];
+  smokeParticles = [];
+  particles = [];
+  hookRope = null;
+  cameraX = 0;
+
+  if (lvl === 1) {
+    // Streets + low rooftops
+    worldWidth = 3200;
+    levelGoal = 3100;
+    // Ground
+    platforms.push({x:0,   y:460, w:3200, h:90, type:'ground'});
+    // Buildings (decorative + climbable rooftops)
+    let bx = 0;
+    const bData = [
+      {w:200,h:200},{w:150,h:280},{w:220,h:160},{w:180,h:320},
+      {w:200,h:200},{w:250,h:240},{w:160,h:180},{w:200,h:300},
+      {w:220,h:200},{w:180,h:260},{w:200,h:200},{w:240,h:180},
+      {w:200,h:240},{w:180,h:300},{w:220,h:160},{w:200,h:200},
+    ];
+    bData.forEach(b => {
+      buildings.push({x:bx, y:460-b.h, w:b.w, h:b.h});
+      platforms.push({x:bx, y:460-b.h, w:b.w, h:12, type:'roof'});
+      bx += b.w + 60;
+    });
+    // Extra ledges
+    platforms.push({x:320,y:360,w:80,h:12,type:'ledge'});
+    platforms.push({x:600,y:300,w:80,h:12,type:'ledge'});
+    platforms.push({x:900,y:340,w:80,h:12,type:'ledge'});
+    platforms.push({x:1200,y:300,w:100,h:12,type:'ledge'});
+    platforms.push({x:1500,y:360,w:80,h:12,type:'ledge'});
+    platforms.push({x:1800,y:310,w:80,h:12,type:'ledge'});
+    platforms.push({x:2100,y:340,w:80,h:12,type:'ledge'});
+    platforms.push({x:2400,y:300,w:80,h:12,type:'ledge'});
+    platforms.push({x:2700,y:360,w:80,h:12,type:'ledge'});
+    platforms.push({x:3000,y:320,w:80,h:12,type:'ledge'});
+
+    // Enemies
+    spawnEnemies(lvl, 8);
+  } else if (lvl === 2) {
+    // High rooftops
+    worldWidth = 3600;
+    levelGoal = 3500;
+    platforms.push({x:0,y:480,w:3600,h:70,type:'ground'});
+    const roofData = [
+      {x:0,y:380,w:180},{x:260,y:320,w:160},{x:480,y:360,w:140},{x:680,y:280,w:200},
+      {x:940,y:320,w:160},{x:1160,y:260,w:180},{x:1400,y:300,w:160},{x:1620,y:240,w:200},
+      {x:1880,y:280,w:160},{x:2100,y:220,w:200},{x:2360,y:260,w:160},{x:2580,y:200,w:200},
+      {x:2840,y:240,w:160},{x:3060,y:180,w:200},{x:3320,y:220,w:160},{x:3530,y:180,w:80},
+    ];
+    roofData.forEach(r => {
+      buildings.push({x:r.x,y:r.y,w:r.w,h:480-r.y});
+      platforms.push({x:r.x,y:r.y,w:r.w,h:14,type:'roof'});
+    });
+    platforms.push({x:200,y:430,w:50,h:12,type:'ledge'});
+    platforms.push({x:430,y:400,w:40,h:12,type:'ledge'});
+    platforms.push({x:640,y:360,w:40,h:12,type:'ledge'});
+    spawnEnemies(lvl, 12);
+  } else if (lvl === 3) {
+    // Boss arena – Joker rooftop
+    worldWidth = 1400;
+    levelGoal = 1300;
+    platforms.push({x:0,y:460,w:1400,h:90,type:'ground'});
+    platforms.push({x:0,y:340,w:300,h:14,type:'roof'});
+    platforms.push({x:400,y:300,w:200,h:14,type:'roof'});
+    platforms.push({x:700,y:340,w:300,h:14,type:'roof'});
+    platforms.push({x:1050,y:280,w:200,h:14,type:'roof'});
+    platforms.push({x:200,y:240,w:120,h:12,type:'ledge'});
+    platforms.push({x:600,y:220,w:100,h:12,type:'ledge'});
+    platforms.push({x:900,y:210,w:120,h:12,type:'ledge'});
+    buildings.push({x:0,y:340,w:300,h:120});
+    buildings.push({x:400,y:300,w:200,h:160});
+    buildings.push({x:700,y:340,w:300,h:120});
+    buildings.push({x:1050,y:280,w:200,h:180});
+    // Joker boss
+    boss = {
+      x: 900, y: 200, w: 36, h: 52,
+      vx: -1.2, vy: 0,
+      hp: 200, maxHp: 200,
+      phase: 1,
+      attackTimer: 0,
+      onGround: false,
+      facing: -1,
+      laughTimer: 0,
+      projectiles: [],
+      invincible: 0,
+    };
+    spawnEnemies(3, 4);
+  }
+
+  bat.x = 80; bat.y = 300;
+  bat.vx = 0; bat.vy = 0;
+  bat.onGround = false;
+}
+
+function spawnEnemies(lvl, count) {
+  for (let i = 0; i < count; i++) {
+    const ex = 400 + i * (worldWidth / count);
+    enemies.push({
+      x: ex, y: 400, w: 28, h: 44,
+      hp: lvl === 1 ? 30 : lvl === 2 ? 45 : 40,
+      maxHp: lvl === 1 ? 30 : lvl === 2 ? 45 : 40,
+      vx: 0, vy: 0, facing: -1,
+      state: 'patrol', // patrol, alert, attack, stunned, dead
+      alertTimer: 0, attackTimer: 0, stunTimer: 0,
+      patrolDir: Math.random() < 0.5 ? 1 : -1,
+      onGround: false,
+      type: i % 3 === 0 ? 'heavy' : 'goon',
+    });
+  }
+}
+
+// ─── PARTICLES ────────────────────────────────────────────────────────────────
+function spawnHit(x, y, col) {
+  for (let i = 0; i < 8; i++) {
+    particles.push({
+      x, y,
+      vx: (Math.random()-0.5)*5,
+      vy: (Math.random()-0.5)*5 - 2,
+      life: 30+Math.random()*20,
+      col: col || '#f0c040',
+      size: 2+Math.random()*3,
+    });
+  }
+}
+
+function spawnSmoke(x, y) {
+  for (let i = 0; i < 20; i++) {
+    smokeParticles.push({
+      x: x + (Math.random()-0.5)*20,
+      y: y + (Math.random()-0.5)*20,
+      vx: (Math.random()-0.5)*2,
+      vy: -Math.random()*1.5,
+      life: 80+Math.random()*40,
+      maxLife: 120,
+      r: 15+Math.random()*25,
+    });
+  }
+}
+
+function spawnCapeTrail(x, y) {
+  particles.push({
+    x, y,
+    vx: -bat.facing*1,
+    vy: 0,
+    life: 20,
+    col: '#1a1a3a',
+    size: 8,
+    type: 'cape',
+  });
+}
+
+// ─── PHYSICS & COLLISION ──────────────────────────────────────────────────────
+function rectOverlap(a, b) {
+  return a.x < b.x+b.w && a.x+a.w > b.x && a.y < b.y+b.h && a.y+a.h > b.y;
+}
+
+function applyGravity(entity, gravity = 0.55) {
+  entity.vy += gravity;
+  if (entity.vy > 14) entity.vy = 14;
+}
+
+function resolveOnPlatforms(entity) {
+  entity.onGround = false;
+  entity.x += entity.vx;
+  entity.y += entity.vy;
+
+  for (const p of platforms) {
+    if (entity.x+entity.w > p.x && entity.x < p.x+p.w) {
+      const prevBottom = entity.y + entity.h - entity.vy;
+      if (prevBottom <= p.y+2 && entity.y+entity.h >= p.y && entity.vy >= 0) {
+        entity.y = p.y - entity.h;
+        entity.vy = 0;
+        entity.onGround = true;
+      }
+    }
+  }
+  // World bounds
+  if (entity.x < 0) entity.x = 0;
+  if (entity.x + entity.w > worldWidth) entity.x = worldWidth - entity.w;
+  if (entity.y > H + 100) entity.y = H;
+}
+
+// ─── INPUT ────────────────────────────────────────────────────────────────────
+document.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (gameState === 'title' && (e.code === 'Space' || e.code === 'Enter')) startGame();
+  if (gameState === 'dead' && e.code === 'KeyR') { restartGame(); }
+  if (gameState === 'win' && e.code === 'KeyR') { restartGame(); }
+
+  if (gameState !== 'playing') return;
+
+  if (e.code === 'KeyJ') throwBatarang();
+  if (e.code === 'KeyK') fireHook();
+  if (e.code === 'KeyL') throwSmoke();
+  if (e.code === 'Space') punchAttack();
+  e.preventDefault();
+});
+document.addEventListener('keyup', e => { keys[e.code] = false; });
+
+function startGame() {
+  gameState = 'playing';
+  score = 0;
+  level = 1;
+  bat.hp = 100; bat.smokeCount = 3; bat.invincible = 0;
+  buildLevel(1);
+  showLevelBanner('LEVEL 1 – DIE STRASSEN VON GOTHAM');
+}
+
+function restartGame() {
+  gameState = 'playing';
+  score = 0; level = 1;
+  bat.hp = 100; bat.smokeCount = 3; bat.invincible = 0;
+  buildLevel(1);
+  showLevelBanner('LEVEL 1 – DIE STRASSEN VON GOTHAM');
+}
+
+function nextLevel() {
+  level++;
+  bat.hp = Math.min(bat.maxHp, bat.hp + 30);
+  bat.smokeCount = 3;
+  buildLevel(level);
+  if (level === 2) showLevelBanner('LEVEL 2 – DIE DÄCHER VON GOTHAM');
+  else if (level === 3) showLevelBanner('☠ BOSS – DER JOKER ☠');
+}
+
+function showLevelBanner(txt) {
+  const b = document.getElementById('levelBanner');
+  b.textContent = txt;
+  b.style.opacity = '1';
+  setTimeout(() => b.style.opacity = '0', 2500);
+}
+
+// ─── GADGETS ─────────────────────────────────────────────────────────────────
+function throwBatarang() {
+  batarangs.push({
+    x: bat.x + (bat.facing>0?bat.w:0),
+    y: bat.y + 14,
+    vx: bat.facing * 9,
+    vy: -1,
+    angle: 0,
+    life: 90,
+    returning: false,
+    bounces: 2,
+  });
+  spawnHit(bat.x + bat.w/2, bat.y + 14, '#aac');
+}
+
+function fireHook() {
+  if (bat.hookCooldown > 0) return;
+  // Find highest platform above bat in camera view
+  let target = null;
+  for (const p of platforms) {
+    if (p.y < bat.y - 30 && p.x < bat.x + 200 && p.x+p.w > bat.x - 200) {
+      if (!target || p.y > target.y) target = p;
+    }
+  }
+  if (!target) target = {x: bat.x, y: bat.y - 150, w: 10, h: 10};
+  hookRope = {
+    sx: bat.x + bat.w/2, sy: bat.y + 10,
+    tx: target.x + target.w/2, ty: target.y,
+    progress: 0,
+    attached: false,
+    pullTimer: 0,
+    targetPlatform: target,
+  };
+  bat.hookCooldown = 120;
+  spawnHit(bat.x+bat.w/2, bat.y+10, '#88f');
+}
+
+function throwSmoke() {
+  if (bat.smokeCount <= 0) return;
+  bat.smokeCount--;
+  document.getElementById('smokeCount').textContent = bat.smokeCount;
+  spawnSmoke(bat.x + bat.w/2, bat.y + bat.h/2);
+  // Stun nearby enemies
+  for (const e of enemies) {
+    const dx = e.x - bat.x, dy = e.y - bat.y;
+    if (Math.abs(dx) < 120 && Math.abs(dy) < 80) {
+      e.state = 'stunned';
+      e.stunTimer = 180;
+    }
+  }
+  if (boss) {
+    const dx = boss.x - bat.x;
+    if (Math.abs(dx) < 120) { boss.invincible = Math.max(boss.invincible, 60); }
+  }
+}
+
+function punchAttack() {
+  if (bat.attackCooldown > 0) return;
+  bat.attacking = true;
+  bat.attackTimer = 18;
+  bat.attackCooldown = 22;
+  bat.punchCombo = (bat.punchCombo + 1) % 3;
+  bat.comboTimer = 40;
+
+  const range = 55;
+  let hit = false;
+  for (const e of enemies) {
+    if (e.state === 'dead') continue;
+    const dx = e.x - bat.x, dy = e.y - bat.y;
+    if (bat.facing === 1 && dx > -10 && dx < range && Math.abs(dy) < 40) {
+      damageEnemy(e, 15 + bat.punchCombo * 5);
+      spawnHit(e.x + e.w/2, e.y, '#f0c040');
+      hit = true;
+    } else if (bat.facing === -1 && dx < 10 && dx > -range && Math.abs(dy) < 40) {
+      damageEnemy(e, 15 + bat.punchCombo * 5);
+      spawnHit(e.x + e.w/2, e.y, '#f0c040');
+      hit = true;
+    }
+  }
+  if (boss) {
+    const dx = boss.x - bat.x;
+    if ((bat.facing === 1 && dx > -10 && dx < range) || (bat.facing === -1 && dx < 10 && dx > -range)) {
+      if (Math.abs(boss.y - bat.y) < 50) {
+        damageBoss(12 + bat.punchCombo * 4);
+        spawnHit(boss.x+boss.w/2, boss.y, '#f0c040');
+        hit = true;
+      }
+    }
+  }
+}
+
+function damageEnemy(e, dmg) {
+  if (e.state === 'dead') return;
+  e.hp -= dmg;
+  score += dmg;
+  e.state = 'stunned';
+  e.stunTimer = 30;
+  e.vx = bat.facing * 3;
+  if (e.hp <= 0) {
+    e.hp = 0;
+    e.state = 'dead';
+    score += 100;
+    spawnHit(e.x+e.w/2, e.y, '#f00');
+  }
+}
+
+function damageBoss(dmg) {
+  if (boss.invincible > 0) return;
+  boss.hp -= dmg;
+  boss.invincible = 15;
+  score += dmg * 2;
+  if (boss.hp <= 0) {
+    boss.hp = 0;
+    // Win!
+    gameState = 'win';
+    setTimeout(() => showEndScreen(true), 500);
+  }
+  if (boss.hp < boss.maxHp * 0.5 && boss.phase === 1) boss.phase = 2;
+}
+
+function damageBat(dmg) {
+  if (bat.invincible > 0) return;
+  bat.hp -= dmg;
+  bat.invincible = 80;
+  if (bat.hp <= 0) {
+    bat.hp = 0;
+    gameState = 'dead';
+    showEndScreen(false);
+  }
+}
+
+// ─── UPDATE ───────────────────────────────────────────────────────────────────
+function updateBat() {
+  if (bat.comboTimer > 0) bat.comboTimer--;
+  else bat.punchCombo = 0;
+  if (bat.attackCooldown > 0) bat.attackCooldown--;
+  if (bat.attackTimer > 0) bat.attackTimer--;
+  else bat.attacking = false;
+  if (bat.invincible > 0) bat.invincible--;
+  if (bat.hookCooldown > 0) bat.hookCooldown--;
+
+  // Movement
+  const speed = 3.8;
+  if (keys['KeyA'] || keys['ArrowLeft']) { bat.vx = -speed; bat.facing = -1; }
+  else if (keys['KeyD'] || keys['ArrowRight']) { bat.vx = speed; bat.facing = 1; }
+  else bat.vx *= 0.75;
+
+  // Jump
+  if ((keys['KeyW'] || keys['ArrowUp'] || keys['Space'] && false) && bat.onGround) {
+    bat.vy = -13;
+    bat.onGround = false;
+  }
+
+  // Glide (hold W in air)
+  bat.gliding = false;
+  if ((keys['KeyW'] || keys['ArrowUp']) && !bat.onGround && bat.vy > 0) {
+    bat.gliding = true;
+    bat.vy = Math.min(bat.vy, 1.2);
+    if (frame % 3 === 0) spawnCapeTrail(bat.x + bat.w/2, bat.y + bat.h - 5);
+  }
+
+  // Hook physics
+  if (hookRope) {
+    hookRope.progress += 0.08;
+    if (hookRope.progress >= 1) {
+      hookRope.attached = true;
+      hookRope.pullTimer++;
+      // Pull batman up
+      const dx = hookRope.tx - (bat.x+bat.w/2);
+      const dy = hookRope.ty - (bat.y+10);
+      const dist = Math.sqrt(dx*dx+dy*dy);
+      if (dist > 10) {
+        bat.vx += dx / dist * 3;
+        bat.vy += dy / dist * 3;
+        bat.vy = Math.max(bat.vy, -10);
+      }
+      if (hookRope.pullTimer > 30 || dist < 20) hookRope = null;
+    }
+  }
+
+  applyGravity(bat, bat.gliding ? 0.08 : 0.55);
+  resolveOnPlatforms(bat);
+
+  // Camera
+  const targetCam = bat.x - W/2;
+  cameraX += (targetCam - cameraX) * 0.12;
+  cameraX = Math.max(0, Math.min(worldWidth - W, cameraX));
+
+  // Level progression
+  if (bat.x > levelGoal && level < 3) nextLevel();
+  if (bat.x > levelGoal && level === 3 && boss && boss.hp <= 0) {/* already handled */}
+}
+
+function updateBatarangs() {
+  for (let i = batarangs.length - 1; i >= 0; i--) {
+    const b = batarangs[i];
+    b.x += b.vx; b.y += b.vy;
+    b.angle += 0.3;
+    b.life--;
+    if (b.life <= 0) { batarangs.splice(i,1); continue; }
+    // Hit enemies
+    for (const e of enemies) {
+      if (e.state === 'dead') continue;
+      if (b.x > e.x && b.x < e.x+e.w && b.y > e.y && b.y < e.y+e.h) {
+        damageEnemy(e, 20);
+        spawnHit(b.x, b.y, '#f0c040');
+        batarangs.splice(i,1); break;
+      }
+    }
+    if (boss && b.x > boss.x && b.x < boss.x+boss.w && b.y > boss.y && b.y < boss.y+boss.h) {
+      damageBoss(15);
+      spawnHit(b.x, b.y, '#f0c040');
+      batarangs.splice(i,1);
+    }
+  }
+}
+
+function updateEnemies() {
+  for (const e of enemies) {
+    if (e.state === 'dead') { applyGravity(e, 0.5); resolveOnPlatforms(e); e.vx *= 0.8; continue; }
+
+    applyGravity(e);
+    const dx = bat.x - e.x;
+    const dist = Math.abs(dx);
+
+    if (e.state === 'stunned') {
+      e.stunTimer--;
+      if (e.stunTimer <= 0) e.state = 'patrol';
+      e.vx *= 0.7;
+    } else if (dist < 300 && Math.abs(bat.y - e.y) < 80) {
+      e.state = 'alert';
+      e.facing = dx > 0 ? 1 : -1;
+      const spd = e.type === 'heavy' ? 1.2 : 2;
+      e.vx = e.facing * spd;
+      // Attack if close
+      if (dist < 38 && Math.abs(bat.y - e.y) < 40) {
+        e.attackTimer++;
+        if (e.attackTimer >= (e.type === 'heavy' ? 60 : 40)) {
+          e.attackTimer = 0;
+          damageBat(e.type === 'heavy' ? 12 : 8);
+          spawnHit(bat.x+bat.w/2, bat.y, '#f00');
+        }
+      } else e.attackTimer = 0;
+    } else {
+      e.state = 'patrol';
+      e.vx = e.patrolDir * 1;
+      if (frame % 120 === 0) e.patrolDir *= -1;
+    }
+
+    resolveOnPlatforms(e);
+    if (e.x < 0) { e.x = 0; e.patrolDir = 1; }
+    if (e.x + e.w > worldWidth) { e.x = worldWidth - e.w; e.patrolDir = -1; }
+  }
+}
+
+function updateBoss() {
+  if (!boss || boss.hp <= 0) return;
+  if (boss.invincible > 0) boss.invincible--;
+
+  applyGravity(boss);
+
+  const dx = bat.x - boss.x;
+  boss.facing = dx > 0 ? 1 : -1;
+
+  boss.laughTimer++;
+  const speed = boss.phase === 2 ? 2.2 : 1.4;
+  boss.vx = boss.facing * speed;
+
+  // Jump occasionally
+  if (boss.onGround && frame % 120 === 0) boss.vy = -12;
+
+  // Shoot projectiles
+  boss.attackTimer++;
+  const atkRate = boss.phase === 2 ? 60 : 90;
+  if (boss.attackTimer >= atkRate) {
+    boss.attackTimer = 0;
+    // Shoot 1 or 3 in phase 2
+    const shots = boss.phase === 2 ? 3 : 1;
+    for (let s = 0; s < shots; s++) {
+      boss.projectiles.push({
+        x: boss.x + boss.w/2, y: boss.y + 20,
+        vx: boss.facing * (7 + s * 2),
+        vy: s === 1 ? -3 : s === 2 ? 3 : 0,
+        life: 80,
+      });
+    }
+  }
+
+  // Update projectiles
+  for (let i = boss.projectiles.length - 1; i >= 0; i--) {
+    const p = boss.projectiles[i];
+    p.x += p.vx; p.y += p.vy; p.life--;
+    if (p.life <= 0) { boss.projectiles.splice(i,1); continue; }
+    // Hit bat
+    if (p.x > bat.x && p.x < bat.x+bat.w && p.y > bat.y && p.y < bat.y+bat.h) {
+      damageBat(10);
+      boss.projectiles.splice(i,1);
+      spawnHit(bat.x+bat.w/2, bat.y, '#f00');
+    }
+  }
+
+  resolveOnPlatforms(boss);
+
+  // Boss melee
+  if (Math.abs(dx) < 44 && Math.abs(bat.y - boss.y) < 50) {
+    boss.attackTimer = Math.max(boss.attackTimer, atkRate - 20);
+  }
+}
+
+function updateParticles() {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx; p.y += p.vy;
+    p.vy += 0.15; p.life--;
+    if (p.life <= 0) particles.splice(i,1);
+  }
+  for (let i = smokeParticles.length - 1; i >= 0; i--) {
+    const s = smokeParticles[i];
+    s.x += s.vx; s.y += s.vy; s.life--;
+    if (s.life <= 0) smokeParticles.splice(i,1);
+  }
+}
+
+// ─── DRAW ─────────────────────────────────────────────────────────────────────
+function drawBackground() {
+  // Night sky gradient
+  const skyGrad = ctx.createLinearGradient(0,0,0,H);
+  skyGrad.addColorStop(0, '#01030a');
+  skyGrad.addColorStop(0.6, '#050d1e');
+  skyGrad.addColorStop(1, '#0a0a14');
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(0,0,W,H);
+
+  // Moon
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(W-120, 60, 35, 0, Math.PI*2);
+  ctx.fillStyle = '#e8e0c0';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(W-108, 52, 30, 0, Math.PI*2);
+  ctx.fillStyle = '#01030a';
+  ctx.fill();
+  ctx.restore();
+
+  // Stars
+  ctx.fillStyle = 'rgba(255,255,255,0.6)';
+  const starSeeds = [13,37,71,99,131,157,173,211,239,263,281,307,331,353,379];
+  starSeeds.forEach((s,i) => {
+    ctx.fillRect((s * 53 + i * 17) % W, (s * 31) % 160, 1, 1);
+  });
+
+  // Bat signal
+  const bx = 150, by = 40;
+  ctx.save();
+  ctx.globalAlpha = 0.12;
+  ctx.fillStyle = '#f0f060';
+  ctx.beginPath();
+  ctx.moveTo(bx, by);
+  ctx.lineTo(bx-60, by+120);
+  ctx.lineTo(bx+60, by+120);
+  ctx.closePath();
+  ctx.fill();
+  // Bat silhouette in signal
+  drawBatSymbol(bx-12, by+55, 24, '#f0f060', 0.5);
+  ctx.restore();
+
+  // Far background buildings (parallax)
+  ctx.save();
+  ctx.globalAlpha = 0.3;
+  const prlx = cameraX * 0.15;
+  const bgBuilds = [
+    {x:0,w:80,h:180},{x:90,w:60,h:220},{x:160,w:90,h:160},{x:260,w:70,h:240},
+    {x:340,w:80,h:190},{x:430,w:110,h:170},{x:550,w:70,h:210},{x:630,w:90,h:250},
+    {x:730,w:60,h:180},{x:800,w:80,h:200},{x:890,w:100,h:160},{x:1000,w:70,h:230},
+  ];
+  const bldGrad = ctx.createLinearGradient(0,0,0,1);
+  bgBuilds.forEach(b => {
+    const realX = b.x - (prlx % 1100);
+    ctx.fillStyle = '#0d1525';
+    ctx.fillRect(realX, H-b.h, b.w, b.h);
+    // Windows
+    ctx.fillStyle = '#1a3a5a';
+    for (let wy = H-b.h+10; wy < H-20; wy += 22) {
+      for (let wx = realX+8; wx < realX+b.w-10; wx += 14) {
+        if (Math.sin(wx*0.3+wy*0.7) > 0.1) {
+          ctx.globalAlpha = 0.4 + Math.sin(frame*0.01+wx) * 0.1;
+          ctx.fillRect(wx, wy, 6, 10);
+        }
+      }
+    }
+    ctx.globalAlpha = 0.3;
+  });
+  ctx.restore();
+}
+
+function drawBuildings() {
+  ctx.save();
+  ctx.translate(-cameraX, 0);
+  for (const b of buildings) {
+    // Building body
+    const grad = ctx.createLinearGradient(b.x,b.y,b.x+b.w,b.y);
+    grad.addColorStop(0,'#0e1520');
+    grad.addColorStop(0.5,'#141e2c');
+    grad.addColorStop(1,'#0a1018');
+    ctx.fillStyle = grad;
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+    // Roof trim
+    ctx.fillStyle = '#1a2840';
+    ctx.fillRect(b.x, b.y, b.w, 6);
+    // Windows
+    for (let wy = b.y+15; wy < b.y+b.h-15; wy += 22) {
+      for (let wx = b.x+10; wx < b.x+b.w-10; wx += 18) {
+        const lit = Math.sin(wx*0.4+wy*0.3+frame*0.005) > 0;
+        ctx.fillStyle = lit ? 'rgba(200,180,100,0.5)' : 'rgba(20,30,50,0.8)';
+        ctx.fillRect(wx, wy, 8, 12);
+        if (lit) {
+          ctx.shadowColor='#f0c040';
+          ctx.shadowBlur=4;
+          ctx.fillRect(wx, wy, 8, 12);
+          ctx.shadowBlur=0;
+        }
+      }
+    }
+    // Side shading
+    ctx.fillStyle='rgba(0,0,0,0.3)';
+    ctx.fillRect(b.x+b.w-6, b.y+6, 6, b.h-6);
+  }
+  ctx.restore();
+}
+
+function drawPlatforms() {
+  ctx.save();
+  ctx.translate(-cameraX, 0);
+  for (const p of platforms) {
+    if (p.type === 'ground') {
+      const grad = ctx.createLinearGradient(0,p.y,0,p.y+p.h);
+      grad.addColorStop(0,'#1c1c28');
+      grad.addColorStop(1,'#0a0a10');
+      ctx.fillStyle = grad;
+      ctx.fillRect(p.x,p.y,p.w,p.h);
+      // Road markings
+      ctx.strokeStyle='rgba(50,50,60,0.6)';
+      ctx.lineWidth=2;
+      for (let lx = p.x+50; lx < p.x+p.w-50; lx += 80) {
+        ctx.beginPath(); ctx.moveTo(lx,p.y+40); ctx.lineTo(lx+40,p.y+40); ctx.stroke();
+      }
+    } else if (p.type === 'roof') {
+      ctx.fillStyle = '#1a2035';
+      ctx.fillRect(p.x, p.y, p.w, p.h);
+      // Roof detail
+      ctx.fillStyle='#0f1520';
+      ctx.fillRect(p.x, p.y+p.h-4, p.w, 4);
+      // Ledge highlight
+      ctx.fillStyle='rgba(100,140,200,0.15)';
+      ctx.fillRect(p.x,p.y,p.w,3);
+      // AC units / vents
+      if (p.w > 80) {
+        ctx.fillStyle='#121c2c';
+        ctx.fillRect(p.x+10, p.y-10, 20,10);
+        ctx.fillRect(p.x+p.w-30, p.y-8, 16,8);
+      }
+    } else if (p.type === 'ledge') {
+      ctx.fillStyle = '#16202e';
+      ctx.fillRect(p.x,p.y,p.w,p.h);
+      ctx.fillStyle='rgba(80,120,180,0.2)';
+      ctx.fillRect(p.x,p.y,p.w,3);
+    }
+  }
+  ctx.restore();
+}
+
+function drawBatSymbol(x, y, size, col, alpha=1) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = col;
+  // Simple bat oval
+  ctx.beginPath();
+  ctx.ellipse(x+size/2, y+size*0.35, size*0.3, size*0.2, 0, 0, Math.PI*2);
+  ctx.fill();
+  // Wings
+  ctx.beginPath();
+  ctx.moveTo(x+size/2, y+size*0.3);
+  ctx.bezierCurveTo(x+size*0.1, y, x, y+size*0.3, x, y+size*0.5);
+  ctx.bezierCurveTo(x+size*0.2, y+size*0.5, x+size*0.35, y+size*0.55, x+size/2, y+size*0.5);
+  ctx.bezierCurveTo(x+size*0.65, y+size*0.55, x+size*0.8, y+size*0.5, x+size, y+size*0.5);
+  ctx.bezierCurveTo(x+size, y+size*0.3, x+size*0.9, y, x+size/2, y+size*0.3);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawBatman() {
+  ctx.save();
+  ctx.translate(-cameraX, 0);
+
+  const bx = bat.x, by = bat.y, bw = bat.w, bh = bat.h;
+  const flip = bat.facing === -1;
+
+  ctx.save();
+  if (flip) { ctx.translate(bx + bw, 0); ctx.scale(-1,1); ctx.translate(-bx, 0); }
+
+  // Flicker if invincible
+  if (bat.invincible > 0 && Math.floor(bat.invincible/4) % 2 === 0) { ctx.restore(); ctx.restore(); return; }
+
+  // Cape glow
+  if (bat.gliding) {
+    ctx.shadowColor = '#2233aa';
+    ctx.shadowBlur = 15;
+  }
+
+  // Cape
+  if (bat.gliding) {
+    ctx.fillStyle = '#1a1a3a';
+    ctx.beginPath();
+    ctx.moveTo(bx+bw*0.5, by+6);
+    ctx.lineTo(bx-30, by+bh*0.8);
+    ctx.lineTo(bx+bw+30, by+bh*0.8);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    ctx.fillStyle = '#111128';
+    ctx.beginPath();
+    ctx.moveTo(bx+bw*0.5, by+6);
+    ctx.quadraticCurveTo(bx-5+Math.sin(frame*0.1)*3, by+bh*0.6, bx+4, by+bh);
+    ctx.lineTo(bx-2, by+bh);
+    ctx.quadraticCurveTo(bx-8+Math.sin(frame*0.1)*2, by+bh*0.5, bx+bw*0.3, by+10);
+    ctx.fill();
+  }
+
+  // Body suit
+  const bodyGrad = ctx.createLinearGradient(bx,by,bx+bw,by+bh);
+  bodyGrad.addColorStop(0,'#2a2a2a');
+  bodyGrad.addColorStop(0.5,'#1a1a1a');
+  bodyGrad.addColorStop(1,'#0f0f0f');
+  ctx.fillStyle = bodyGrad;
+  ctx.fillRect(bx+4, by+14, bw-8, bh-14);
+
+  // Bat symbol on chest
+  drawBatSymbol(bx+4, by+18, 24, '#f0c040');
+
+  // Belt
+  ctx.fillStyle = '#c0a030';
+  ctx.fillRect(bx+4, by+bh-18, bw-8, 7);
+  // Belt pouches
+  for (let i = 0; i < 4; i++) {
+    ctx.fillStyle = '#a08020';
+    ctx.fillRect(bx+5+i*7, by+bh-17, 5, 5);
+  }
+
+  // Legs
+  ctx.fillStyle = '#111';
+  ctx.fillRect(bx+4, by+bh-12, (bw-12)/2, 12);
+  ctx.fillRect(bx+bw/2, by+bh-12, (bw-12)/2, 12);
+  ctx.fillStyle = '#222';
+  ctx.fillRect(bx+4, by+bh-5, (bw-12)/2, 5);
+  ctx.fillRect(bx+bw/2, by+bh-5, (bw-12)/2, 5);
+
+  // Head / cowl
+  ctx.fillStyle = '#1a1a1a';
+  ctx.beginPath();
+  ctx.ellipse(bx+bw/2, by+10, 12, 11, 0, 0, Math.PI*2);
+  ctx.fill();
+  // Ears
+  ctx.beginPath();
+  ctx.moveTo(bx+bw/2-8, by+4);
+  ctx.lineTo(bx+bw/2-5, by-8);
+  ctx.lineTo(bx+bw/2-2, by+2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(bx+bw/2+8, by+4);
+  ctx.lineTo(bx+bw/2+5, by-8);
+  ctx.lineTo(bx+bw/2+2, by+2);
+  ctx.fill();
+  // Eyes (white slits)
+  ctx.fillStyle = 'rgba(220,220,255,0.8)';
+  ctx.fillRect(bx+bw/2-8, by+8, 5, 3);
+  ctx.fillRect(bx+bw/2+3, by+8, 5, 3);
+
+  // Punch animation
+  if (bat.attacking) {
+    ctx.fillStyle = '#c8c8c8';
+    const punchX = bx+bw+4;
+    const punchY = by+20;
+    ctx.beginPath();
+    ctx.ellipse(punchX, punchY, 8, 7, 0, 0, Math.PI*2);
+    ctx.fill();
+    // Impact lines
+    ctx.strokeStyle = '#f0c040';
+    ctx.lineWidth = 2;
+    for (let a = 0; a < 5; a++) {
+      const ang = (a/5)*Math.PI*2;
+      ctx.beginPath();
+      ctx.moveTo(punchX+Math.cos(ang)*8, punchY+Math.sin(ang)*8);
+      ctx.lineTo(punchX+Math.cos(ang)*14, punchY+Math.sin(ang)*14);
+      ctx.stroke();
+    }
+  }
+
+  ctx.shadowBlur = 0;
+  ctx.restore(); // flip
+  ctx.restore(); // translate
+}
+
+function drawEnemies() {
+  ctx.save();
+  ctx.translate(-cameraX, 0);
+
+  for (const e of enemies) {
+    const onScreen = e.x > cameraX - 60 && e.x < cameraX + W + 60;
+    if (!onScreen) continue;
+
+    const ex = e.x, ey = e.y, ew = e.w, eh = e.h;
+    const flip = e.facing === -1;
+    const dead = e.state === 'dead';
+
+    ctx.save();
+    if (flip) { ctx.translate(ex+ew,0); ctx.scale(-1,1); ctx.translate(-ex,0); }
+
+    if (dead) {
+      ctx.globalAlpha = 0.5;
+      ctx.fillStyle = '#300';
+      ctx.fillRect(ex, ey+eh-8, ew, 8);
+      ctx.restore(); continue;
+    }
+
+    const heavy = e.type === 'heavy';
+
+    // Body
+    ctx.fillStyle = heavy ? '#3a1a0a' : '#1a2a3a';
+    ctx.fillRect(ex+3, ey+12, ew-6, eh-12);
+
+    // Head
+    ctx.fillStyle = heavy ? '#5a3a2a' : '#3a4a5a';
+    ctx.beginPath();
+    ctx.ellipse(ex+ew/2, ey+8, 9, 9, 0, 0, Math.PI*2);
+    ctx.fill();
+
+    // Eyes (red, menacing)
+    ctx.fillStyle = '#f00';
+    ctx.fillRect(ex+ew/2-6, ey+5, 3, 3);
+    ctx.fillRect(ex+ew/2+3, ey+5, 3, 3);
+
+    // Legs
+    ctx.fillStyle = heavy ? '#2a1005' : '#0f1e2e';
+    ctx.fillRect(ex+3, ey+eh-12, (ew-8)/2, 12);
+    ctx.fillRect(ex+ew/2, ey+eh-12, (ew-8)/2, 12);
+
+    if (heavy) {
+      // Heavy has shoulder pads
+      ctx.fillStyle = '#4a2010';
+      ctx.fillRect(ex, ey+12, 6, 10);
+      ctx.fillRect(ex+ew-6, ey+12, 6, 10);
+    }
+
+    // HP bar above enemy
+    if (e.hp > 0 && e.hp < e.maxHp) {
+      ctx.fillStyle='rgba(0,0,0,0.6)';
+      ctx.fillRect(ex, ey-8, ew, 4);
+      ctx.fillStyle='#c00';
+      ctx.fillRect(ex, ey-8, ew*(e.hp/e.maxHp), 4);
+    }
+
+    // Alert indicator
+    if (e.state === 'alert') {
+      ctx.fillStyle = '#f00';
+      ctx.font = '12px sans-serif';
+      ctx.fillText('!', ex+ew/2-3, ey-12);
+    }
+    if (e.state === 'stunned') {
+      ctx.fillStyle = '#aaf';
+      ctx.font = '11px sans-serif';
+      ctx.fillText('*', ex+ew/2-3, ey-12);
+    }
+
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+function drawJoker() {
+  if (!boss || boss.hp <= 0) return;
+  ctx.save();
+  ctx.translate(-cameraX, 0);
+
+  const jx = boss.x, jy = boss.y, jw = boss.w, jh = boss.h;
+  const flip = boss.facing === -1;
+
+  ctx.save();
+  if (flip) { ctx.translate(jx+jw,0); ctx.scale(-1,1); ctx.translate(-jx,0); }
+
+  // Glow
+  if (boss.invincible === 0) {
+    ctx.shadowColor = '#00ff00';
+    ctx.shadowBlur = 20;
+  }
+
+  // Purple suit jacket
+  const suitGrad = ctx.createLinearGradient(jx,jy,jx+jw,jy+jh);
+  suitGrad.addColorStop(0,'#5a0d7a');
+  suitGrad.addColorStop(0.5,'#6d1199');
+  suitGrad.addColorStop(1,'#3a0852');
+  ctx.fillStyle = suitGrad;
+  ctx.fillRect(jx+2, jy+14, jw-4, jh-14);
+
+  // Green lapels / tie
+  ctx.fillStyle = '#00c000';
+  ctx.beginPath();
+  ctx.moveTo(jx+jw/2, jy+16);
+  ctx.lineTo(jx+jw/2-6, jy+30);
+  ctx.lineTo(jx+jw/2, jy+38);
+  ctx.lineTo(jx+jw/2+6, jy+30);
+  ctx.closePath();
+  ctx.fill();
+
+  // White shirt
+  ctx.fillStyle = '#eee';
+  ctx.fillRect(jx+jw/2-4, jy+16, 8, 22);
+
+  // Legs - purple trousers
+  ctx.fillStyle = '#4a0a6a';
+  ctx.fillRect(jx+2, jy+jh-14, (jw-6)/2, 14);
+  ctx.fillRect(jx+jw/2, jy+jh-14, (jw-6)/2, 14);
+  // Green shoes
+  ctx.fillStyle = '#00a000';
+  ctx.fillRect(jx+2, jy+jh-4, (jw-6)/2+2, 4);
+  ctx.fillRect(jx+jw/2-1, jy+jh-4, (jw-6)/2+2, 4);
+
+  // Head – white face
+  ctx.fillStyle = '#f0f0f0';
+  ctx.beginPath();
+  ctx.ellipse(jx+jw/2, jy+8, 13, 13, 0, 0, Math.PI*2);
+  ctx.fill();
+
+  // Green hair
+  ctx.fillStyle = '#00c000';
+  ctx.beginPath();
+  ctx.ellipse(jx+jw/2, jy-2, 13, 8, 0, Math.PI, Math.PI*2);
+  ctx.fill();
+  // Hair spikes
+  for (let s = 0; s < 5; s++) {
+    const sx = jx+jw/2-12+s*6;
+    ctx.beginPath();
+    ctx.moveTo(sx, jy-2);
+    ctx.lineTo(sx+3, jy-10-s%2*5);
+    ctx.lineTo(sx+6, jy-2);
+    ctx.fill();
+  }
+
+  // Red mouth – big grin
+  ctx.fillStyle = '#cc0000';
+  ctx.beginPath();
+  ctx.moveTo(jx+jw/2-10, jy+12);
+  ctx.quadraticCurveTo(jx+jw/2, jy+20, jx+jw/2+10, jy+12);
+  ctx.quadraticCurveTo(jx+jw/2, jy+14, jx+jw/2-10, jy+12);
+  ctx.fill();
+  // Teeth
+  ctx.fillStyle = '#fff';
+  for (let t = 0; t < 4; t++) {
+    ctx.fillRect(jx+jw/2-8+t*4, jy+12, 3, 4);
+  }
+
+  // Eyes – dark hollow
+  ctx.fillStyle = '#111';
+  ctx.beginPath();
+  ctx.ellipse(jx+jw/2-5, jy+6, 4, 3, 0, 0, Math.PI*2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(jx+jw/2+5, jy+6, 4, 3, 0, 0, Math.PI*2);
+  ctx.fill();
+  // Yellow iris
+  ctx.fillStyle = '#cccc00';
+  ctx.beginPath();
+  ctx.ellipse(jx+jw/2-5, jy+6, 2, 2, 0, 0, Math.PI*2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(jx+jw/2+5, jy+6, 2, 2, 0, 0, Math.PI*2);
+  ctx.fill();
+
+  // Purple top hat
+  ctx.fillStyle = '#5a0d7a';
+  ctx.fillRect(jx+jw/2-10, jy-16, 20, 14);
+  ctx.fillRect(jx+jw/2-13, jy-4, 26, 4);
+  // Green hat band
+  ctx.fillStyle = '#00c000';
+  ctx.fillRect(jx+jw/2-10, jy-6, 20, 3);
+
+  // Question mark card in hat
+  ctx.fillStyle = '#00e000';
+  ctx.font = 'bold 10px Oswald';
+  ctx.fillText('?', jx+jw/2-3, jy-8);
+
+  ctx.shadowBlur = 0;
+  ctx.restore();
+
+  // Projectiles
+  for (const p of boss.projectiles) {
+    ctx.save();
+    ctx.fillStyle = '#00ff00';
+    ctx.shadowColor = '#00ff00';
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.arc(p.x - cameraX, p.y, 5, 0, Math.PI*2);
+    ctx.fill();
+    ctx.fillStyle='#ffff00';
+    ctx.font='bold 9px Oswald';
+    ctx.fillText('?', p.x-cameraX-4, p.y+3);
+    ctx.restore();
+  }
+
+  // HP bar above joker
+  if (boss.hp > 0 && boss.hp < boss.maxHp) {
+    ctx.fillStyle='rgba(0,200,0,0.8)';
+    ctx.fillRect(boss.x-cameraX, boss.y-12, boss.w*(boss.hp/boss.maxHp), 5);
+  }
+
+  ctx.restore();
+}
+
+function drawHook() {
+  if (!hookRope) return;
+  ctx.save();
+  ctx.translate(-cameraX, 0);
+  const t = hookRope.progress;
+  const cx = hookRope.sx + (hookRope.tx - hookRope.sx) * Math.min(t,1);
+  const cy = hookRope.sy + (hookRope.ty - hookRope.sy) * Math.min(t,1);
+  ctx.strokeStyle = '#88aaff';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(hookRope.sx, hookRope.sy);
+  ctx.lineTo(cx, cy);
+  ctx.stroke();
+  if (hookRope.attached) {
+    ctx.fillStyle = '#88aaff';
+    ctx.beginPath();
+    ctx.arc(hookRope.tx, hookRope.ty, 3, 0, Math.PI*2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawBatarangs() {
+  ctx.save();
+  ctx.translate(-cameraX, 0);
+  for (const b of batarangs) {
+    ctx.save();
+    ctx.translate(b.x, b.y);
+    ctx.rotate(b.angle);
+    ctx.fillStyle = '#c0c0d0';
+    // Batarang shape
+    ctx.beginPath();
+    ctx.moveTo(0, -8);
+    ctx.lineTo(-14, 3);
+    ctx.lineTo(-4, 0);
+    ctx.lineTo(0, 5);
+    ctx.lineTo(4, 0);
+    ctx.lineTo(14, 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function drawParticles() {
+  ctx.save();
+  ctx.translate(-cameraX, 0);
+  for (const p of particles) {
+    ctx.globalAlpha = p.life / 50;
+    ctx.fillStyle = p.col;
+    if (p.type === 'cape') {
+      ctx.globalAlpha = p.life / 40;
+      ctx.fillRect(p.x - p.size/2, p.y - p.size/2, p.size, p.size);
+    } else {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI*2);
+      ctx.fill();
+    }
+  }
+  ctx.globalAlpha = 1;
+
+  for (const s of smokeParticles) {
+    const a = (s.life / s.maxLife) * 0.35;
+    ctx.globalAlpha = a;
+    ctx.fillStyle = '#aaaacc';
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r, 0, Math.PI*2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
+function drawComboText() {
+  if (bat.punchCombo >= 2 && bat.comboTimer > 0) {
+    const labels = ['','','COMBO!','BRUTAL!'];
+    const label = labels[bat.punchCombo] || 'ULTRA!';
+    ctx.save();
+    ctx.font = `bold ${20+bat.punchCombo*4}px Bebas Neue`;
+    ctx.fillStyle = '#f0c040';
+    ctx.shadowColor = '#f0c040';
+    ctx.shadowBlur = 10;
+    ctx.globalAlpha = bat.comboTimer / 40;
+    ctx.fillText(label, bat.x - cameraX - 10, bat.y - 20);
+    ctx.restore();
+  }
+}
+
+function drawGoalArrow() {
+  if (level < 3) {
+    const gx = levelGoal - cameraX;
+    if (gx > 0 && gx < W) {
+      ctx.save();
+      ctx.fillStyle='rgba(0,255,100,0.5)';
+      ctx.fillRect(gx-2, 0, 4, H);
+      ctx.fillStyle='#0f0';
+      ctx.font='12px Oswald';
+      ctx.fillText('EXIT ▼', gx-20, 30);
+      ctx.restore();
+    } else if (gx > W) {
+      ctx.save();
+      ctx.fillStyle='#0f0';
+      ctx.font='14px Oswald';
+      ctx.fillText('► EXIT', W-70, 30);
+      ctx.restore();
+    }
+  }
+}
+
+// ─── TITLE & END SCREENS ──────────────────────────────────────────────────────
+function drawTitle() {
+  ctx.save();
+  const g = ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'#000005');
+  g.addColorStop(1,'#020210');
+  ctx.fillStyle = g;
+  ctx.fillRect(0,0,W,H);
+
+  // Stars
+  ctx.fillStyle='rgba(255,255,255,0.5)';
+  [33,77,121,165,209,253,297,341,385,429,473,517,561].forEach((s,i)=>{
+    ctx.fillRect((s*67+i*19)%W, (s*43)%200, 1,1);
+  });
+
+  // Title
+  ctx.font = '80px Bebas Neue';
+  ctx.textAlign = 'center';
+  const tg = ctx.createLinearGradient(W/2-200,0,W/2+200,0);
+  tg.addColorStop(0,'#c09000');
+  tg.addColorStop(0.5,'#f0e040');
+  tg.addColorStop(1,'#c09000');
+  ctx.fillStyle = tg;
+  ctx.shadowColor = '#f0c040';
+  ctx.shadowBlur = 30;
+  ctx.fillText('BATMAN', W/2, 120);
+
+  ctx.font = '22px Oswald';
+  ctx.fillStyle = '#8899bb';
+  ctx.shadowBlur = 0;
+  ctx.fillText('DARK KNIGHT OF GOTHAM', W/2, 155);
+
+  // Bat symbol large
+  ctx.shadowColor = '#f0c040';
+  ctx.shadowBlur = 20;
+  drawBatSymbol(W/2-50, 175, 100, '#f0c040');
+  ctx.shadowBlur = 0;
+
+  // Instructions
+  ctx.font = '16px Oswald';
+  ctx.fillStyle = '#667';
+  ctx.fillText('3 LEVEL  ·  GADGETS  ·  ROOFTOP COMBAT  ·  JOKER BOSS', W/2, 310);
+
+  ctx.fillStyle = Math.floor(frame/30)%2===0 ? '#f0e040' : '#a08020';
+  ctx.font = '20px Oswald';
+  ctx.fillText('DRÜCKE LEERTASTE ODER ENTER ZUM STARTEN', W/2, 360);
+
+  ctx.font = '13px Oswald';
+  ctx.fillStyle = '#334';
+  ctx.fillText('A/D Bewegen  |  W/↑ Springen  |  SPACE Angriff  |  J Batarang  |  K Greifhaken  |  L Rauchbombe', W/2, 400);
+  ctx.fillText('Im Sprung W halten = Gleiten!', W/2, 420);
+  ctx.textAlign = 'left';
+  ctx.restore();
+}
+
+function showEndScreen(win) {
+  const el = document.getElementById('message');
+  el.style.display = 'block';
+  if (win) {
+    el.innerHTML = `<h1>BATMAN<br>SIEGT!</h1><p>Gotham ist gerettet. Score: ${score}</p><p style="color:#555;font-size:12px;margin-top:20px">R zum Neustart</p>`;
+  } else {
+    el.innerHTML = `<h1 style="color:#c00;text-shadow:0 0 30px #c00">BATMAN<br>FÄLLT</h1><p>Der Joker lacht... Score: ${score}</p><p style="color:#555;font-size:12px;margin-top:20px">R zum Neustart</p>`;
+  }
+}
+
+// ─── UI UPDATE ────────────────────────────────────────────────────────────────
+function updateUI() {
+  document.getElementById('hpInner').style.width = (bat.hp/bat.maxHp*100)+'%';
+  document.getElementById('scoreVal').textContent = score;
+  document.getElementById('smokeCount').textContent = bat.smokeCount;
+
+  const bossPanel = document.getElementById('bossHealth');
+  if (level === 3 && boss && boss.hp > 0) {
+    bossPanel.style.display = 'flex';
+    document.getElementById('bossInner').style.width = (boss.hp/boss.maxHp*100)+'%';
+  } else {
+    bossPanel.style.display = 'none';
+  }
+}
+
+// ─── MAIN LOOP ────────────────────────────────────────────────────────────────
+function loop() {
+  frame++;
+  ctx.clearRect(0,0,W,H);
+
+  if (gameState === 'title') {
+    drawTitle();
+    requestAnimationFrame(loop); return;
+  }
+
+  if (gameState === 'dead' || gameState === 'win') {
+    drawBackground();
+    drawBuildings();
+    drawPlatforms();
+    drawParticles();
+    requestAnimationFrame(loop); return;
+  }
+
+  // Update
+  updateBat();
+  updateBatarangs();
+  updateEnemies();
+  if (level === 3) updateBoss();
+  updateParticles();
+  updateUI();
+
+  // Draw
+  drawBackground();
+  drawBuildings();
+  drawPlatforms();
+  drawHook();
+  drawParticles();
+  drawBatarangs();
+  drawEnemies();
+  if (level === 3) drawJoker();
+  drawBatman();
+  drawComboText();
+  drawGoalArrow();
+
+  requestAnimationFrame(loop);
+}
+
+// Start
+loop();
+</script>
+</body>
+</html>
